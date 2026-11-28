@@ -32,9 +32,8 @@ QUOTA_HISTORY_PATHS = {"/v0/management/quota-history", "/v8/management/quota-his
 # Account-list reads also go to cliproxy-dash, which accepts its quota-only read
 # key for them (T3 hubs on other boxes) as well as the management key.
 ACCOUNT_LIST_PATHS = {"/v0/management/auth-files", "/v0/management/auth-files/models"}
-# The panel's quota cards read these through the management api-call endpoint.
-# cliproxy-dash caches them (one upstream read per TTL shared by every reader),
-# so those GETs go there; everything else, including POSTs, goes to the proxy.
+# The panel's quota cards read cached GETs from cliproxy-dash. T3 also uses
+# the dashboard's read key for Antigravity quota and account identity.
 API_CALL_PATHS = {"/v0/management/api-call", "/v8/management/requests/api-call"}
 CACHED_QUOTA_URLS = {
     "https://api.anthropic.com/api/oauth/usage",
@@ -42,6 +41,10 @@ CACHED_QUOTA_URLS = {
     "https://chatgpt.com/backend-api/wham/usage",
     "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits",
     "https://chatgpt.com/backend-api/subscriptions",
+}
+ANTIGRAVITY_READS = {
+    ("POST", "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"),
+    ("GET", "https://www.googleapis.com/oauth2/v2/userinfo"),
 }
 
 
@@ -52,8 +55,14 @@ def cached_quota_read(route, body):
         req = json.loads(body)
     except ValueError:
         return False
-    return (isinstance(req, dict) and (req.get("method") or "GET").upper() == "GET"
-            and req.get("url") in CACHED_QUOTA_URLS)
+    if not isinstance(req, dict):
+        return False
+    method = req.get("method") or "GET"
+    url = req.get("url")
+    if not isinstance(method, str) or not isinstance(url, str):
+        return False
+    method = method.upper()
+    return (method == "GET" and url in CACHED_QUOTA_URLS) or (method, url) in ANTIGRAVITY_READS
 
 
 LISTEN_HOST, LISTEN_PORT = os.environ.get("LISTEN", "0.0.0.0:8319").rsplit(":", 1)

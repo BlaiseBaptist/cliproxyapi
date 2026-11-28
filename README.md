@@ -28,10 +28,10 @@ configuration and customizations, rather than an upstream source fork.
   the current one. Its stock Vite icon is replaced with war's red panel icon.
   The downloaded bundle stays local; the source release is
   linked in the download script.
-- The edge sends two management routes to cliproxy-dash (`DASH_UPSTREAM`):
-  `/v8/management/quota-history` (the recorded windows) and quota GETs on
-  `/v8/management/requests/api-call` (served from its shared cache, so loading
-  the panel does not hit Anthropic or OpenAI). Everything else goes to the API.
+- The edge sends quota history, account-list reads, and supported quota
+  requests to cliproxy-dash (`DASH_UPSTREAM`). T3 can use the dashboard's
+  read-only key for Antigravity quota summaries and account identity. Other
+  management requests go to the API.
 - `login.sh`: interactive Claude and Codex account login helper.
 - `ui/`: read-only web UI for captured provider prompts/responses and historical
   conversation records, with a dark model-output library, filterable tables,
