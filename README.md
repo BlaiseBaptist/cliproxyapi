@@ -70,6 +70,11 @@ edge. Use a trusted authenticated ingress if remote access is needed; this
 repository does not publish hostnames or ingress credentials. Management remote
 access is enabled for the internal Docker network and requires its secret.
 
+We use additive Antigravity OAuth model aliases for T3 Code’s Gemini API
+requests. The aliases resolve the Gemini 3.8 Flash and Gemini 4 Hydrogen
+model names that the agent sends and the Gemini 3.1 Flash Lite Preview
+name it uses for background work.
+
 The edge records full request and response bodies in `data/requests.sqlite3`.
 Selected credential headers are redacted; bodies can still contain sensitive
 content. Keep `data/` private and manage its retention separately. This data and

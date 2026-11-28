@@ -68,6 +68,17 @@ upstream:
   xai:
     inject-x-search: false
 oauth:
+  model-alias:
+    antigravity:
+    - name: gemini-3.1-flash-lite
+      alias: gemini-3.1-flash-lite-preview
+      fork: true
+    - name: gemini-3.8-flash-high
+      alias: gemini-3.8-flash
+      fork: true
+    - name: gemini-4-hydrogen-xhigh
+      alias: gemini-4-hydrogen
+      fork: true
   auth-dir: /root/.cli-proxy-api
   providers:
     aistudio:
