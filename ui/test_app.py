@@ -33,6 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
         output=js('/api/outputs')['rows'][0]
         assert output['model']=='fixture-model' and output['prompt_preview']=='Explain the result'
         assert output['output_preview']=='Readable model answer'
+        assert js('/api/outputs?model=fixture')['rows'][0]['id']==2
+        assert js('/api/outputs?model=missing')['rows']==[]
         parsed=js('/api/exchange?id=2')
         assert parsed['output'][0]['text']=='Readable model answer'
         assert [x['text'] for x in parsed['prompt']]==['Be clear','Explain the result']
@@ -57,6 +59,9 @@ with tempfile.TemporaryDirectory() as tmp:
         index_once(str(db))
         assert js('/api/summary')['tokens']['total']==13
         assert js('/api/summary')['tokens']['with_usage']==1
+        assert js('/api/summary')['models']==['fixture-model']
+        assert js('/api/outputs?model=fixture')['rows'][0]['id']==2
+        assert js('/api/outputs?model=other')['rows']==[]
         assert js('/api/summary')['search_index'] is True
         assert js('/api/summary')['archive_count']==36
         assert js('/api/summary')['archive_sessions']==1

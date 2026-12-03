@@ -41,7 +41,8 @@ configuration and customizations, rather than an upstream source fork.
   management requests go to the API.
 - `login.sh`: interactive Claude and Codex account login helper.
 - `ui/`: read-only web UI for captured provider prompts/responses and historical
-  conversation records, with a dark model-output library, filterable tables,
+  conversation records, with a dark model-output library, filterable tables
+  (captured calls can be filtered by model),
   readable prompts/responses and overall provider usage. Checks:
   `python3 ui/test_app.py`, `python3 ui/test_migrate.py`,
   `python3 ui/test_provider.py` and `python3 ui/test_usage.py`.

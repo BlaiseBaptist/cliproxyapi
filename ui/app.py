@@ -54,8 +54,10 @@ def summary(c):
         data={'latest_request_id':c.execute('SELECT max(id) FROM requests').fetchone()[0],
               'live_count':c.execute('SELECT count(*) FROM requests').fetchone()[0],
               'archive_available':available, 'archive_count':0, 'archive_sessions':0,
-              'archive_hosts':[], 'archive_sources':[], 'search_index':indexed(c)}
+              'archive_hosts':[], 'archive_sources':[], 'models':[], 'search_index':indexed(c)}
         data['model_count']=c.execute('SELECT count(*) FROM requests WHERE is_model_request(method,path)').fetchone()[0]
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_output_previews'").fetchone():
+            data['models']=[r[0] for r in c.execute("SELECT DISTINCT model FROM model_output_previews WHERE model IS NOT NULL AND model!='' ORDER BY model LIMIT 200")]
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_token_usage'").fetchone():
             data['tokens']=dict(c.execute('SELECT coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(total_tokens),0) AS total,count(*) AS responses,coalesce(sum(has_usage),0) AS with_usage FROM model_token_usage').fetchone())
         if c.execute("SELECT 1 FROM sqlite_master WHERE name='archived_token_usage'").fetchone():
@@ -126,6 +128,23 @@ class Handler(BaseHTTPRequestHandler):
                     if p=='/api/outputs':
                         w+=(' AND ' if w else ' WHERE ')+'is_model_request(method,path)'
                     order='ASC' if value(q,'sort')=='oldest' else 'DESC'
+                    model_filter=value(q,'model') if p=='/api/outputs' else ''
+                    if model_filter:
+                        if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_output_previews'").fetchone():
+                            w+=(' AND ' if w else ' WHERE ')+"p.model LIKE ? ESCAPE '\\'"
+                            a.append('%'+model_filter.replace('\\','\\\\').replace('%','\\%').replace('_','\\_')+'%')
+                            rows=c.execute('SELECT requests.id,requests.started,requests.finished,requests.method,requests.path,requests.status,requests.outcome,round((requests.finished-requests.started)*1000) AS duration_ms FROM requests JOIN model_output_previews p ON p.request_id=requests.id'+w+' ORDER BY requests.id '+order+' LIMIT ? OFFSET ?',a+[LIMIT+1,offset]).fetchall()
+                            result=[dict(x) for x in rows[:LIMIT]]
+                            for row in result: row.update(preview(c,row))
+                            return self.send(200,{'rows':result,'more':len(rows)>LIMIT})
+                        rows=c.execute('SELECT id,started,finished,method,path,status,outcome,round((finished-started)*1000) AS duration_ms FROM requests'+w+' ORDER BY id '+order,a).fetchall()
+                        matched=[]; needle=model_filter.lower()
+                        for r in rows:
+                            d=dict(r); d.update(preview(c,d))
+                            if needle in (d.get('model') or '').lower():
+                                matched.append(d)
+                                if len(matched)>=offset+LIMIT+1: break
+                        return self.send(200,{'rows':matched[offset:offset+LIMIT],'more':len(matched)>offset+LIMIT})
                     rows=c.execute('SELECT id,started,finished,method,path,status,outcome,round((finished-started)*1000) AS duration_ms FROM requests'+w+' ORDER BY id '+order+' LIMIT ? OFFSET ?',a+[LIMIT+1,offset]).fetchall()
                     result=[dict(x) for x in rows[:LIMIT]]
                     if p=='/api/outputs':
