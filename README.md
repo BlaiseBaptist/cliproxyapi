@@ -21,6 +21,13 @@ configuration and customizations, rather than an upstream source fork.
   never delays proxying: records wait in memory, spill to
   `data/requests.sqlite3.spool*` past 64 MB (`EDGE_MAX_QUEUE_BYTES`), and are
   written once the lock clears. Records still queued at shutdown are spooled too.
+  Every 5 minutes it also clears stale quota cooldowns: CLIProxyAPI holds a
+  credential until the reset time in the provider's 429 and never re-checks,
+  so when a provider resets a window early it keeps refusing requests. When
+  cliproxy-dash's live quota read (at most 15 minutes old) shows every window
+  of a Codex or Claude login below 100%, the edge turns that login off and on
+  through the management API (it reads `management-key`), at most once per
+  30 minutes per login. Check: `python3 edge/test_edge.py`.
 - `panel-patch.py` and `prepare-panel.sh`: reproduce the pinned management panel
   with these changes: the sponsor Quick Start navigation is removed; quota
   cards load on their own instead of behind a click; and the Quota windows

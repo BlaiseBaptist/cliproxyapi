@@ -27,7 +27,8 @@ management panel (`panel-patch.py`). The README explains what each file does.
 
 ## Checks and deploy
 
-- Run `python3 ui/test_app.py` and `python3 ui/test_migrate.py`.
+- Run `python3 ui/test_app.py`, `python3 ui/test_migrate.py` and
+  `python3 edge/test_edge.py`.
 - Run Compose through the parent project:
   `docker compose -f ../compose.yml ...`.
 - You may restart services after edits: `cliproxy-edge` for `edge/`,

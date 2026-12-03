@@ -12,6 +12,7 @@
 !/edge/
 /edge/*
 !/edge/edge.py
+!/edge/test_edge.py
 !/ui/
 /ui/*
 !/ui/app.py

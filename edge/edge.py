@@ -10,6 +10,8 @@ Transient cooldowns (no usage_limit_reached) pass through so Codex retries.
 Also wraps bare SSE cyber_policy errors in response.failed. Codex 0.167.0
 ignores the bare form and retries an apparent disconnect; response.failed
 preserves the upstream refusal and makes it terminal.
+
+A background sweeper clears quota cooldowns that the live quota contradicts.
 """
 import base64
 import http.client
@@ -124,6 +126,84 @@ def responses_sse(resp):
         frame = []
     if frame:
         yield b"".join(frame)
+
+
+# CLIProxyAPI cools a credential until the reset time in the provider's 429 and
+# never re-checks. Providers sometimes reset a window early (OpenAI reset a
+# weekly Codex limit two days early on 2026-12-02), and the proxy then keeps
+# refusing requests locally until the old time. The sweeper compares quota
+# cooldowns with cliproxy-dash's live quota read and, when every window is
+# below 100%, turns the credential off and on, which clears its cooldowns.
+SWEEP_SECONDS = int(os.environ.get("STALE_COOLDOWN_INTERVAL", "300"))
+SWEEP_RETRY_SECONDS = int(os.environ.get("STALE_COOLDOWN_RETRY", "1800"))
+SWEEP_MAX_QUOTA_AGE = 900
+SWEEP_PROVIDERS = {"codex", "claude"}
+QUOTA_REASONS = {"quota", "credential_quota"}
+MANAGEMENT_KEY_FILE = os.environ.get("MANAGEMENT_KEY_FILE", "/run/secrets/management-key")
+
+
+def stale_cooldowns(files, overview, now, last_cleared):
+    """Names of auth files whose quota cooldown the live quota contradicts."""
+    poller = (overview or {}).get("poller") or {}
+    if not poller.get("last_ok") or now - poller["last_ok"] > SWEEP_MAX_QUOTA_AGE:
+        return []
+    live = {a.get("auth_index"): a for a in (overview or {}).get("accounts") or []}
+    out = []
+    for f in files or []:
+        name = f.get("name")
+        if f.get("provider") not in SWEEP_PROVIDERS or f.get("disabled") or not name:
+            continue
+        if not any(c.get("reason") in QUOTA_REASONS and (c.get("remaining_seconds") or 0) > 0
+                   for c in f.get("cooldowns") or []):
+            continue
+        acct = live.get(f.get("auth_index"))
+        if not acct or acct.get("quota_error") or not acct.get("windows"):
+            continue
+        if any(w.get("used") is None or w["used"] >= 100 for w in acct["windows"]):
+            continue
+        if now - last_cleared.get(name, 0) < SWEEP_RETRY_SECONDS:
+            continue
+        out.append(name)
+    return out
+
+
+def _json_call(target, method, path, headers=None, body=None):
+    conn = http.client.HTTPConnection(target.hostname, target.port or 80, timeout=15)
+    try:
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        data = resp.read()
+        if resp.status != 200:
+            raise RuntimeError(f"{method} {path} -> HTTP {resp.status}")
+        return json.loads(data)
+    finally:
+        conn.close()
+
+
+def sweep_loop():
+    try:
+        with open(MANAGEMENT_KEY_FILE) as fh:
+            key = fh.read().strip()
+    except OSError:
+        print("stale-cooldown sweeper off: no management key", file=sys.stderr, flush=True)
+        return
+    auth = {"Authorization": f"Bearer {key}"}
+    last_cleared = {}
+    while True:
+        time.sleep(SWEEP_SECONDS)
+        try:
+            files = _json_call(UPSTREAM, "GET", "/v0/management/auth-files", auth).get("files")
+            overview = _json_call(DASH, "GET", "/api/overview")
+            now = time.time()
+            for name in stale_cooldowns(files, overview, now, last_cleared):
+                last_cleared[name] = now
+                hdrs = dict(auth, **{"Content-Type": "application/json"})
+                for disabled in (True, False):
+                    _json_call(UPSTREAM, "PATCH", "/v0/management/auth-files/status", hdrs,
+                               json.dumps({"name": name, "disabled": disabled}))
+                print(f"cleared stale quota cooldown on {name}: live quota below 100%", flush=True)
+        except Exception as exc:
+            print(f"stale-cooldown sweep failed: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
 
 DB_PATH = os.environ.get("EDGE_DB", "/data/requests.sqlite3")
@@ -483,6 +563,8 @@ if __name__ == "__main__":
     ThreadingHTTPServer.daemon_threads = True
     writer = Writer(DB_PATH)
     writer.start()
+    if SWEEP_SECONDS > 0:
+        threading.Thread(target=sweep_loop, daemon=True).start()
     server = ThreadingHTTPServer((LISTEN_HOST, int(LISTEN_PORT)), Handler)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
     print(f"edge listening on {LISTEN_HOST}:{LISTEN_PORT} -> {UPSTREAM.geturl()}", flush=True)

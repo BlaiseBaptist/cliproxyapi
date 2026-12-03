@@ -26,6 +26,8 @@ services:
       - LISTEN=0.0.0.0:8319
     volumes:
       - ./edge:/app:ro
+      # Management key for the stale quota cooldown sweeper (edge.py).
+      - ./management-key:/run/secrets/management-key:ro
       - ./data:/data
     ports:
       - 127.0.0.1:8319:8319
