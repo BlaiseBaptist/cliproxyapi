@@ -68,17 +68,6 @@ upstream:
   xai:
     inject-x-search: false
 oauth:
-  model-alias:
-    antigravity:
-    - name: gemini-3.1-flash-lite
-      alias: gemini-3.1-flash-lite-preview
-      fork: true
-    - name: gemini-3.8-flash-high
-      alias: gemini-3.8-flash
-      fork: true
-    - name: gemini-4-hydrogen-xhigh
-      alias: gemini-4-hydrogen
-      fork: true
   auth-dir: /root/.cli-proxy-api
   providers:
     aistudio:
@@ -92,8 +81,6 @@ oauth:
         udp-port-min: 0
         udp-port-max: 0
       signin-with-chatgpt-identifier: CLIProxyAPI
-    antigravity:
-      antigravity-credits: true
 multimedia:
   disable-image-generation: false
   video-result-auth-cache-ttl: 3h

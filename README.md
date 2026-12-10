@@ -36,9 +36,8 @@ configuration and customizations, rather than an upstream source fork.
   The downloaded bundle stays local; the source release is
   linked in the download script.
 - The edge sends quota history, account-list reads, and supported quota
-  requests to cliproxy-dash (`DASH_UPSTREAM`). T3 can use the dashboard's
-  read-only key for Antigravity quota summaries and account identity. Other
-  management requests go to the API.
+  requests to cliproxy-dash (`DASH_UPSTREAM`). Other management requests go
+  to the API.
 - `login.sh`: interactive Claude and Codex account login helper.
 - `ui/`: read-only web UI for captured provider prompts/responses and historical
   conversation records, with a dark model-output library, filterable tables
@@ -78,10 +77,8 @@ edge. Use a trusted authenticated ingress if remote access is needed; this
 repository does not publish hostnames or ingress credentials. Management remote
 access is enabled for the internal Docker network and requires its secret.
 
-We use additive Antigravity OAuth model aliases for T3 Code’s Gemini API
-requests. The aliases resolve the Gemini 3.8 Flash and Gemini 4 Hydrogen
-model names that the agent sends and the Gemini 3.1 Flash Lite Preview
-name it uses for background work.
+Antigravity doesn't go through this proxy. T3 Code runs it directly with a
+Google account sign-in (since 2026-12-10).
 
 The edge records full request and response bodies in `data/requests.sqlite3`.
 Selected credential headers are redacted; bodies can still contain sensitive
