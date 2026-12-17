@@ -20,18 +20,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIMIT = 30
 SUMMARY_LOCK = threading.Lock()
 SUMMARY_CACHE = (0, None)
+# Model calls are counted with a Python function over every request; keep a
+# running count so each refresh only scans requests added since the last one.
+MODEL_COUNT = (0, 0)
+SUMMARY_DEADLINE = 15
 # Session/control events stay stored; the library browses conversation content.
 ARCHIVE_CONTENT = """source NOT IN ('proxy_error_log','sqlite_requests') AND
  (source NOT IN ('claude_jsonl','codex_jsonl') OR
  json_extract(CASE WHEN json_valid(content_json) THEN content_json ELSE '{}' END,'$.role') IS NOT NULL OR
  json_extract(CASE WHEN json_valid(content_json) THEN content_json ELSE '{}' END,'$.type') IN ('response_item','assistant','user'))"""
 
-def connection():
+def connection(seconds=2):
     c = sqlite3.connect('file:' + quote(DB, safe='/') + '?mode=ro', uri=True, timeout=3)
     c.row_factory = sqlite3.Row
     c.create_function('is_model_request',2,_model_request,deterministic=True)
     c.execute('PRAGMA query_only=ON')
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + seconds
     c.set_progress_handler(lambda: int(time.monotonic() > deadline), 10000)
     return c
 
@@ -44,32 +48,50 @@ def indexed(c):
     row=c.execute("SELECT ready FROM viewer_migrations WHERE name='archive_search_v1'").fetchone()
     return bool(row and row[0])
 
+def model_count(c):
+    global MODEL_COUNT
+    seen,count=MODEL_COUNT
+    latest=c.execute('SELECT max(id) FROM requests').fetchone()[0] or 0
+    if latest<seen: seen,count=0,0  # Database replaced; start over.
+    count+=c.execute('SELECT count(*) FROM requests WHERE id>? AND id<=? AND is_model_request(method,path)',(seen,latest)).fetchone()[0]
+    MODEL_COUNT=(latest,count)
+    return count
+
 def summary(c):
     global SUMMARY_CACHE
     with SUMMARY_LOCK:
         now=time.monotonic()
         if SUMMARY_CACHE[1] is not None and now-SUMMARY_CACHE[0]<60:
             return SUMMARY_CACHE[1]
-        available=archive_exists(c)
-        data={'latest_request_id':c.execute('SELECT max(id) FROM requests').fetchone()[0],
-              'live_count':c.execute('SELECT count(*) FROM requests').fetchone()[0],
-              'archive_available':available, 'archive_count':0, 'archive_sessions':0,
-              'archive_hosts':[], 'archive_sources':[], 'models':[], 'search_index':indexed(c)}
-        data['model_count']=c.execute('SELECT count(*) FROM requests WHERE is_model_request(method,path)').fetchone()[0]
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_output_previews'").fetchone():
-            data['models']=[r[0] for r in c.execute("SELECT DISTINCT model FROM model_output_previews WHERE model IS NOT NULL AND model!='' ORDER BY model LIMIT 200")]
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_token_usage'").fetchone():
-            data['tokens']=dict(c.execute('SELECT coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(total_tokens),0) AS total,count(*) AS responses,coalesce(sum(has_usage),0) AS with_usage FROM model_token_usage').fetchone())
-        if c.execute("SELECT 1 FROM sqlite_master WHERE name='archived_token_usage'").fetchone():
-            data['archive_tokens']=dict(c.execute('SELECT coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(total_tokens),0) AS total,count(*) AS responses,coalesce(sum(has_usage),0) AS with_usage FROM archived_token_usage').fetchone())
-        if available:
-            data['archive_count']=c.execute('SELECT count(*) FROM archive_records').fetchone()[0]
-            if c.execute("SELECT 1 FROM sqlite_master WHERE name='archive_sessions'").fetchone():
-                data['archive_sessions']=c.execute('SELECT count(*) FROM archive_sessions').fetchone()[0]
-                data['archive_hosts']=[r[0] for r in c.execute('SELECT DISTINCT host FROM archive_sessions ORDER BY host LIMIT 200')]
-                data['archive_sources']=[r[0] for r in c.execute('SELECT DISTINCT source FROM archive_sessions ORDER BY source LIMIT 200')]
+        try:
+            data=_summary(c)
+        except sqlite3.OperationalError:
+            # A slow or briefly unreadable database shouldn't blank the totals.
+            if SUMMARY_CACHE[1] is None: raise
+            return SUMMARY_CACHE[1]
         SUMMARY_CACHE=(now,data)
         return data
+
+def _summary(c):
+    available=archive_exists(c)
+    data={'latest_request_id':c.execute('SELECT max(id) FROM requests').fetchone()[0],
+          'live_count':c.execute('SELECT count(*) FROM requests').fetchone()[0],
+          'archive_available':available, 'archive_count':0, 'archive_sessions':0,
+          'archive_hosts':[], 'archive_sources':[], 'models':[], 'search_index':indexed(c)}
+    data['model_count']=model_count(c)
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_output_previews'").fetchone():
+        data['models']=[r[0] for r in c.execute("SELECT DISTINCT model FROM model_output_previews WHERE model IS NOT NULL AND model!='' ORDER BY model LIMIT 200")]
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='model_token_usage'").fetchone():
+        data['tokens']=dict(c.execute('SELECT coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(total_tokens),0) AS total,count(*) AS responses,coalesce(sum(has_usage),0) AS with_usage FROM model_token_usage').fetchone())
+    if c.execute("SELECT 1 FROM sqlite_master WHERE name='archived_token_usage'").fetchone():
+        data['archive_tokens']=dict(c.execute('SELECT coalesce(sum(input_tokens),0) AS input,coalesce(sum(output_tokens),0) AS output,coalesce(sum(total_tokens),0) AS total,count(*) AS responses,coalesce(sum(has_usage),0) AS with_usage FROM archived_token_usage').fetchone())
+    if available:
+        data['archive_count']=c.execute('SELECT count(*) FROM archive_records').fetchone()[0]
+        if c.execute("SELECT 1 FROM sqlite_master WHERE name='archive_sessions'").fetchone():
+            data['archive_sessions']=c.execute('SELECT count(*) FROM archive_sessions').fetchone()[0]
+            data['archive_hosts']=[r[0] for r in c.execute('SELECT DISTINCT host FROM archive_sessions ORDER BY host LIMIT 200')]
+            data['archive_sources']=[r[0] for r in c.execute('SELECT DISTINCT source FROM archive_sessions ORDER BY source LIMIT 200')]
+    return data
 
 def integer(s, default=0, maximum=1000000):
     try: return max(0, min(maximum, int(s)))
@@ -119,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                 name,kind=STATIC[p]
                 with open(os.path.join(HERE,name),'rb') as f: data=f.read()
                 return self.send(200,data,kind)
-            with closing(connection()) as c:
+            with closing(connection(SUMMARY_DEADLINE if p=='/api/summary' else 2)) as c:
                 if p=='/api/health': return self.send(200,{'ok': bool(c.execute('SELECT 1').fetchone())})
                 if p=='/api/summary':
                     return self.send(200,summary(c))
