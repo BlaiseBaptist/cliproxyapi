@@ -42,19 +42,41 @@ SUBS = [
     # uses the bare axios instance so a failed fetch can't trigger the panel's
     # 401 logout handler.
     ("function cP(",
-     "var QuotaHist__={data:null,at:0,busy:!1};"
+     "var QuotaHist__={data:null,at:0,busy:!1,listeners:new Set};"
+     "function quotaHistSubscribe__(f){QuotaHist__.listeners.add(f);return()=>QuotaHist__.listeners.delete(f)}"
+     "function quotaHistSnapshot__(){return QuotaHist__.data}"
      "function quotaHistLoad__(){let e=Date.now();if(QuotaHist__.busy||e-QuotaHist__.at<6e4||!G.apiBase)return;"
      "QuotaHist__.busy=!0;ep.get(`${G.apiBase}/quota-history`,{params:{since:Math.floor(e/1e3-86400*60)},"
      "headers:{Authorization:`Bearer ${G.managementKey}`},timeout:15e3})"
-     ".then(e=>{QuotaHist__.data=e.data}).catch(()=>{}).finally(()=>{QuotaHist__.busy=!1,QuotaHist__.at=Date.now()})}"
-     "function quotaHistWindows__(e,a,t,n){quotaHistLoad__();"
-     "let r=[{startMs:e.anchorMs-a,endMs:e.anchorMs}],"
+     ".then(e=>{QuotaHist__.data=e.data;for(let f of QuotaHist__.listeners)f()}).catch(()=>{}).finally(()=>{QuotaHist__.busy=!1,QuotaHist__.at=Date.now()})}"
+     "function quotaHistWindows__(e,a,t,n){"
+     "let live=e.anchorMs>Date.now()?{startMs:e.anchorMs-a,endMs:e.anchorMs}:null,r=live?[live]:[],"
      "i=QuotaHist__.data?.accounts?.[e.authIndex]?.[a<=18e6?`5h`:`7d`]??[];"
+     # An early grant can split a single period, even without changing the
+     # next deadline. Don't discard history overlapping the nominal live bar.
      "for(let s of i){let o=s.start*1e3,c=s.end*1e3;"
-     "c>t&&o<n&&!(o<r[0].endMs-6e4&&c>r[0].startMs+6e4)&&"
+     "if(c>Date.now())continue;"
+     "if(live)live.startMs=Math.max(live.startMs,c);"
+     "c>t&&o<n&&"
      "r.push({startMs:o,endMs:c,peak:s.peak,source:s.source,uncertainty:s.uncertainty})}"
      "return r}"
      "function cP("),
+    # Load independently of live lanes and re-render when history arrives.
+    ("p=i??f,m=(0,y.useMemo)(()=>sP(c,u,p)",
+     "p=i??f,hist=(0,y.useSyncExternalStore)(quotaHistSubscribe__,quotaHistSnapshot__),"
+     "load=(0,y.useEffect)(()=>{quotaHistLoad__()},[p]),m=(0,y.useMemo)(()=>sP(c,u,p)"),
+    ("_.some(e=>dP(pP(e))),[_]", "_.some(e=>dP(pP(e))||hist?.accounts?.[e.authIndex]),[_,hist]"),
+    # A provider can omit the live deadline after a grant. Keep the lane
+    # for its recorded bars; never substitute weekly for an idle session.
+    ("_.map(e=>pP({...e,maxPeriodHours:c===`session`?5:m.days*24}))"
+     ".filter(e=>dP(e)&&(c!==`session`||e.periodHours===5)),[_,c,m.days]",
+     "_.flatMap(e=>{let session=c===`session`,hours=session?5:168,"
+     "lane=pP({...e,maxPeriodHours:session?5:m.days*24}),"
+     "past=hist?.accounts?.[e.authIndex]?.[session?`5h`:`7d`];"
+     "if(past?.length&&(!dP(lane)||lane.periodHours!==hours))"
+     "return [{...lane,periodHours:hours,anchorMs:null,remaining:null}];"
+     "return dP(lane)&&(!session||lane.periodHours===5)?[lane]:[]}),[_,c,m.days,hist]"),
+    ("e.anchorMs===null||!a||i===`session`&&a!==rP", "!a||i===`session`&&a!==rP"),
     ("iP(e.anchorMs,a*w_,t,n)", "quotaHistWindows__(e,a*w_,t,n)"),
     ("remaining:a===`live`&&t.endMs===e.anchorMs?e.remaining:null",
      "remaining:a===`live`&&t.endMs===e.anchorMs?e.remaining:"
