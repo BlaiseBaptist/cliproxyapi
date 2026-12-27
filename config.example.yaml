@@ -81,6 +81,17 @@ oauth:
         udp-port-min: 0
         udp-port-max: 0
       signin-with-chatgpt-identifier: CLIProxyAPI
+  # T3 Code titles: Luna first, Haiku when Codex is over its limit. The order
+  # needs a higher "priority" on the Codex credential (set to 10).
+  model-alias:
+    codex:
+      - name: gpt-6-luna
+        alias: title-gen
+        fork: true
+    claude:
+      - name: claude-haiku-5-5
+        alias: title-gen
+        fork: true
 multimedia:
   disable-image-generation: false
   video-result-auth-cache-ttl: 3h
