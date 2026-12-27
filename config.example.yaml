@@ -124,3 +124,13 @@ plugins:
       - b
       config-object:
         mode: safe
+
+# title-gen: T3's branch prompt asks for JSON and also says "return only the
+# branch fragment", so Luna sent bare text and T3 rejected it. 2026-12-27
+payload:
+  override:
+    - models:
+        - name: "title-gen"
+          protocol: "codex"
+      params:
+        instructions: "Your entire reply must be one valid JSON object with the keys the user message asks for, with no Markdown fences or other text. Any rule about returning only a name, title or fragment describes the value inside that JSON object, not the reply format."
